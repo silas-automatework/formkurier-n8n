@@ -1,0 +1,292 @@
+{
+  "name": "Formkurier → HubSpot (Kontakt anlegen oder aktualisieren)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Formkurier-Antworten in n8n\n\n1. Workflow speichern und **aktivieren**. Die **Production URL** aus „Formkurier-Webhook“ kopieren.\n2. In Formkurier beim Formular unter **Zustellung** diese Adresse als Webhook eintragen (oder `PUT /api/v1/forms/{id}/webhook`).\n3. Erst danach das Geheimnis (`whsec_…`) in Formkurier anzeigen und im Node **„Signatur prüfen“** in der ersten Zeile eintragen. Jede neue Adresse bekommt ein neues Geheimnis.\n4. Im Node **„HubSpot-Kontakt“** einen HubSpot-Zugang wählen (Private App Token mit `crm.objects.contacts.write`).\n5. Die Zuordnung prüfen: E-Mail, Vorname, Nachname, Telefon und Firma erkennt „Antwort aufbereiten“ an üblichen Feld-Keys; alle Antworten landen im Feld *Message*.\n\nNur Anfragen mit gültiger Signatur kommen durch, alles andere bekommt 401. Testzustellungen aus Formkurier werden bestätigt, aber nicht weitergereicht.\n\nNoch kein Formkurier? [7 Tage kostenlos testen](https://app.formkurier.com/registrieren?utm_source=n8n&utm_medium=vorlage&utm_campaign=crm-hubspot) · [Doku](https://app.formkurier.com/llms.txt?utm_source=n8n&utm_medium=vorlage&utm_campaign=crm-hubspot)",
+        "height": 520,
+        "width": 420,
+        "color": 4
+      },
+      "id": "f78723fe-82f1-4cb7-a56d-157b81a666a3",
+      "name": "So richtest du es ein",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "formkurier-hubspot",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "7628c61c-c97a-4c96-a6a6-aeaf353e677f",
+      "name": "Formkurier-Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "28e93829-d01a-4828-a65e-b7db450f0b6c"
+    },
+    {
+      "parameters": {
+        "jsCode": "const GEHEIMNIS = 'whsec_HIER_EINTRAGEN';\nconst TOLERANZ_SEKUNDEN = 300;\n\nconst K = [\n  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,\n  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,\n  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,\n  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,\n  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,\n  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,\n];\n\nfunction sha256(bytes) {\n  const laenge = bytes.length;\n  const bloecke = Math.ceil((laenge + 9) / 64) * 64;\n  const m = new Uint8Array(bloecke);\n  m.set(bytes);\n  m[laenge] = 0x80;\n  const bits = laenge * 8;\n  m[bloecke - 4] = (bits >>> 24) & 0xff;\n  m[bloecke - 3] = (bits >>> 16) & 0xff;\n  m[bloecke - 2] = (bits >>> 8) & 0xff;\n  m[bloecke - 1] = bits & 0xff;\n  m[bloecke - 5] = Math.floor(laenge / 0x20000000) & 0xff;\n  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];\n  const w = new Array(64);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  for (let o = 0; o < bloecke; o += 64) {\n    for (let i = 0; i < 16; i++) w[i] = (m[o + 4 * i] << 24) | (m[o + 4 * i + 1] << 16) | (m[o + 4 * i + 2] << 8) | m[o + 4 * i + 3];\n    for (let i = 16; i < 64; i++) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;\n    }\n    let [a, b, c, d, e, f, g, hh] = h;\n    for (let i = 0; i < 64; i++) {\n      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;\n      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;\n    }\n    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;\n    h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;\n  }\n  const aus = new Uint8Array(32);\n  h.forEach((x, i) => { aus[4 * i] = x >>> 24; aus[4 * i + 1] = (x >>> 16) & 0xff; aus[4 * i + 2] = (x >>> 8) & 0xff; aus[4 * i + 3] = x & 0xff; });\n  return aus;\n}\n\nfunction utf8(text) {\n  return new TextEncoder().encode(text);\n}\n\nfunction hmacSha256Hex(schluessel, nachricht) {\n  let k = schluessel.length > 64 ? sha256(schluessel) : schluessel;\n  const block = new Uint8Array(64);\n  block.set(k);\n  const innen = new Uint8Array(64 + nachricht.length);\n  const aussen = new Uint8Array(64 + 32);\n  for (let i = 0; i < 64; i++) { innen[i] = block[i] ^ 0x36; aussen[i] = block[i] ^ 0x5c; }\n  innen.set(nachricht, 64);\n  aussen.set(sha256(innen), 64);\n  return Array.from(sha256(aussen), (b) => b.toString(16).padStart(2, '0')).join('');\n}\n\nfunction gleich(a, b) {\n  if (a.length !== b.length) return false;\n  let unterschied = 0;\n  for (let i = 0; i < a.length; i++) unterschied |= a.charCodeAt(i) ^ b.charCodeAt(i);\n  return unterschied === 0;\n}\n\nfunction pruefen(kopf, roh, jetzt) {\n  if (!GEHEIMNIS.startsWith('whsec_') || GEHEIMNIS === 'whsec_HIER_EINTRAGEN') return 'Geheimnis fehlt im Node „Signatur prüfen“';\n  const zeit = String(kopf['x-formkurier-timestamp'] ?? '');\n  const signatur = String(kopf['x-formkurier-signature'] ?? '').trim().toLowerCase();\n  if (!/^\\d{10}$/.test(zeit) || !signatur) return 'Header fehlen';\n  if (Math.abs(jetzt - Number(zeit)) > TOLERANZ_SEKUNDEN) return 'Zeitstempel zu alt';\n  const vorne = utf8(`${zeit}.`);\n  const nachricht = new Uint8Array(vorne.length + roh.length);\n  nachricht.set(vorne);\n  nachricht.set(roh, vorne.length);\n  return gleich(`sha256=${hmacSha256Hex(utf8(GEHEIMNIS), nachricht)}`, signatur) ? null : 'Signatur falsch';\n}\n\nconst eingang = $input.first();\nconst roh = new Uint8Array(await this.helpers.getBinaryDataBuffer(0, 'data'));\nconst fehler = pruefen(eingang.json.headers ?? {}, roh, Math.floor(Date.now() / 1000));\nif (fehler) return [{ json: { gueltig: false, grund: fehler } }];\nconst ereignis = JSON.parse(new TextDecoder().decode(roh));\nreturn [{ json: { gueltig: true, ...ereignis } }];\n"
+      },
+      "id": "cfd1759f-64f7-49bc-a02b-854835a7490f",
+      "name": "Signatur prüfen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eb080c52-5154-4f2b-adec-7133ecc1b7fa",
+              "leftValue": "={{ $json.gueltig }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4298fe66-98c4-46db-a249-68c2ae0c6c38",
+      "name": "Echt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"error\": \"invalid_signature\", \"grund\": $json.grund } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "ca0f96a5-d64d-45d5-adad-28a4654cb270",
+      "name": "Ablehnen (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1e21642f-fc6a-4086-aeb1-08538ac99f73",
+              "leftValue": "={{ $json.type }}",
+              "rightValue": "submission.created",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0bdbd3ba-eb6c-4ede-ad38-45dfeb5ac2ca",
+      "name": "Neue Antwort?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"type\": $json.type } }}",
+        "options": {}
+      },
+      "id": "72da1e5a-aa00-4419-abc5-28357370c3ca",
+      "name": "Testzustellung bestätigen",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ereignis = $input.first().json;\nconst daten = ereignis.data ?? {};\n\nconst istDatei = (wert) => Array.isArray(wert) && wert.length > 0 && wert.every((d) => d && typeof d === 'object' && 'filename' in d);\nconst alsText = (wert) => {\n  if (wert === null || wert === undefined) return '';\n  if (istDatei(wert)) return wert.map((d) => d.filename).join(', ');\n  if (Array.isArray(wert)) return wert.map(alsText).join(', ');\n  if (typeof wert === 'object') return JSON.stringify(wert);\n  return String(wert);\n};\n\nconst felder = Object.entries(daten).map(([key, wert]) => ({ key, wert: alsText(wert) }));\nconst suche = (muster) => felder.find((f) => muster.test(f.key) && f.wert)?.wert ?? '';\nconst email = suche(/e-?mail/i) || (felder.find((f) => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(f.wert))?.wert ?? '');\nlet vorname = suche(/^(vorname|first_?name|firstname)$/i);\nlet nachname = suche(/^(nachname|last_?name|lastname|familienname)$/i);\nconst name = suche(/^(name|voller_?name|full_?name|ihr_?name)$/i);\nif (!vorname && !nachname && name) {\n  const teile = name.trim().split(/\\s+/);\n  nachname = teile.length > 1 ? teile.pop() : teile[0];\n  vorname = teile.length ? teile.join(' ') : '';\n}\n\nconst anhaenge = {};\nfor (const [key, wert] of Object.entries(daten)) {\n  if (!istDatei(wert)) continue;\n  wert.forEach((datei, i) => {\n    if (typeof datei.data !== 'string') return;\n    anhaenge[`${key}_${i + 1}`] = { data: datei.data, mimeType: datei.mimeType || 'application/octet-stream', fileName: datei.filename };\n  });\n}\n\nconst html = (text) => text.replace(/[&<>\"]/g, (z) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' })[z]);\nconst zellen = 'style=\"border-bottom:1px solid #ddd;padding:6px 12px 6px 0;vertical-align:top;text-align:left\"';\nconst tabelle = felder.map((f) => `<tr><th ${zellen}>${html(f.key)}</th><td ${zellen}>${html(f.wert).replace(/\\n/g, '<br>')}</td></tr>`).join('');\n\nconst eingangZeit = new Date(ereignis.createdAt ?? Date.now());\nreturn [{\n  json: {\n    eventId: ereignis.eventId,\n    eingang: eingangZeit.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }),\n    formular: ereignis.form?.name ?? '',\n    formularId: ereignis.form?.id ?? '',\n    kontakt: {\n      email,\n      vorname,\n      nachname,\n      telefon: suche(/tel|phone|handy|mobil/i),\n      firma: suche(/^(firma|unternehmen|company|praxis|kanzlei)$/i),\n      nachricht: suche(/nachricht|anliegen|message|kommentar|bemerkung/i),\n    },\n    felder,\n    zeile: Object.fromEntries(felder.map((f) => [f.key, f.wert])),\n    html: `<p>Neue Antwort auf <b>${html(ereignis.form?.name ?? '')}</b>, eingegangen ${html(eingangZeit.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }))}.</p><table style=\"border-collapse:collapse\">${tabelle}</table><p style=\"color:#777\">Sendungsnummer ${html(String(ereignis.eventId ?? ''))}</p>`,\n    text: felder.map((f) => `${f.key}: ${f.wert}`).join('\\n'),\n  },\n  binary: anhaenge,\n}];\n"
+      },
+      "id": "4cdd15e9-73d2-465f-a072-be1e16565353",
+      "name": "Antwort aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "contact",
+        "operation": "upsert",
+        "email": "={{ $json.kontakt.email }}",
+        "additionalFields": {
+          "firstName": "={{ $json.kontakt.vorname }}",
+          "lastName": "={{ $json.kontakt.nachname }}",
+          "phoneNumber": "={{ $json.kontakt.telefon }}",
+          "companyName": "={{ $json.kontakt.firma }}",
+          "message": "={{ \"Formkurier: \" + $json.formular + \" (\" + $json.eingang + \")\\n\\n\" + $json.text }}"
+        }
+      },
+      "id": "cb13383d-3164-4c4c-a7eb-01cfde0e7845",
+      "name": "HubSpot-Kontakt",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"eventId\": $('Antwort aufbereiten').first().json.eventId, \"ziel\": \"hubspot\" } }}",
+        "options": {}
+      },
+      "id": "d3102dc0-9de6-483e-a217-1ac76f3cd281",
+      "name": "Zustellung bestätigen",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "Formkurier-Webhook": {
+      "main": [
+        [
+          {
+            "node": "Signatur prüfen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signatur prüfen": {
+      "main": [
+        [
+          {
+            "node": "Echt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Echt?": {
+      "main": [
+        [
+          {
+            "node": "Neue Antwort?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ablehnen (401)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Neue Antwort?": {
+      "main": [
+        [
+          {
+            "node": "Antwort aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Testzustellung bestätigen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Antwort aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "HubSpot-Kontakt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot-Kontakt": {
+      "main": [
+        [
+          {
+            "node": "Zustellung bestätigen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

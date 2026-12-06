@@ -1,0 +1,33 @@
+name: Import in frischem n8n
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+jobs:
+  n8n:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n8n: ['2.50.7', 'latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install mitmproxy aiosmtpd
+      - name: Vorlagen sind aus src gebaut
+        run: node src/build.mjs && git diff --exit-code workflows
+      - name: Import, Signatur, Ziele
+        run: bash test/docker.sh
+        env:
+          N8N_VERSION: ${{ matrix.n8n }}
