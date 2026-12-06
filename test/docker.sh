@@ -22,16 +22,21 @@ n8n() {
   docker run --rm --network host -u "$(id -u)" -e HOME=/daten -e N8N_USER_FOLDER=/daten -e N8N_ENCRYPTION_KEY="$SCHLUESSEL" \
     -v "$LAUF/daten:/daten" -v "$LAUF/vorbereitet:/vorlagen:ro" --entrypoint n8n "$BILD" "$@"
 }
+starten() {
+  docker run -d --name fk-n8n --network host -u "$(id -u)" \
+    -e HOME=/daten -e N8N_USER_FOLDER=/daten -e N8N_ENCRYPTION_KEY="$SCHLUESSEL" -e N8N_PORT=$PORT -e N8N_DIAGNOSTICS_ENABLED=false \
+    -e HTTPS_PROXY=http://127.0.0.1:8089 -e HTTP_PROXY=http://127.0.0.1:8089 -e NO_PROXY=localhost,127.0.0.1 \
+    -e NODE_EXTRA_CA_CERTS=/mitm/mitmproxy-ca-cert.pem \
+    -v "$LAUF/daten:/daten" -v "$LAUF/mitm:/mitm:ro" --entrypoint n8n "$BILD" start >/dev/null
+  timeout 180 bash -c "until curl -sf http://127.0.0.1:$PORT/healthz >/dev/null; do sleep 2; done"
+}
+starten
+docker stop fk-n8n >/dev/null && docker rm fk-n8n >/dev/null
 n8n import:credentials --input /vorlagen/zugaenge.json
 n8n import:workflow --separate --input /vorlagen/workflows
 for id in fkTestMail000001 fkTestHubspot001 fkTestSheets0001; do n8n publish:workflow --id "$id"; done
 
-docker run -d --name fk-n8n --network host -u "$(id -u)" \
-  -e HOME=/daten -e N8N_USER_FOLDER=/daten -e N8N_ENCRYPTION_KEY="$SCHLUESSEL" -e N8N_PORT=$PORT -e N8N_DIAGNOSTICS_ENABLED=false \
-  -e HTTPS_PROXY=http://127.0.0.1:8089 -e HTTP_PROXY=http://127.0.0.1:8089 -e NO_PROXY=localhost,127.0.0.1 \
-  -e NODE_EXTRA_CA_CERTS=/mitm/mitmproxy-ca-cert.pem \
-  -v "$LAUF/daten:/daten" -v "$LAUF/mitm:/mitm:ro" --entrypoint n8n "$BILD" start >/dev/null
-timeout 180 bash -c "until curl -sf http://127.0.0.1:$PORT/healthz >/dev/null; do sleep 2; done"
+starten
 sleep 5
 docker exec fk-n8n n8n --version
 
